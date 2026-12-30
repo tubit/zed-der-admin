@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zed der Admin</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #11121c; display: grid; place-items: center; font-family: monospace; }
+  .wrap { width: min(96vw, 960px); text-align: center; color: #e8dfc7; }
+  canvas { width: 100%; height: auto; display: block; background: #090a10; border: 4px solid #62556e; image-rendering: pixelated; image-rendering: crisp-edges; box-shadow: 0 0 0 4px #171522, 0 18px 60px #000b; cursor: crosshair; }
+  .hint { margin-top: 10px; color: #8d90a6; font-size: 13px; }
+  kbd { border: 1px solid #62627a; padding: 2px 5px; color: #eee6d0; background: #242439; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="game" width="320" height="200"></canvas>
+  <div class="hint"><kbd>WASD</kbd> / <kbd>←↑↓→</kbd> laufen · Mausklick auf den Boden bewegen · <kbd>E</kbd> ansehen</div>
+</div>
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+ctx.imageSmoothingEnabled = false;
+const W = 320, H = 200;
+const keys = {};
+let intro = 0, blindsOpen = false, selectedVerb = "ANSEHEN", message = "", messageTimer = 0, last = performance.now();
+const player = { x: 155, y: 158, targetX: 155, targetY: 158, speed: 72, dir: 1, walking: false };
+const hotspots = [
+  {id:"window",name:"Rollo",x:20,y:28,w:78,h:72,px:59,py:96,textClosed:"Das Rollo. Draußen ist vermutlich schon wieder Montag.",textOpen:"Das Rollo ist offen. Hamburg sieht aus, als hätte es die Helligkeit auf 40 Prozent gestellt."},
+  {id:"alarm",name:"Wecker",x:202,y:64,w:26,h:21,px:214,py:87,text:"07:03 Uhr. Der Wecker klingelt nicht mehr, aber Zed hört ihn noch in seiner Seele."},
+  {id:"desk",name:"Schreibtisch",x:107,y:91,w:75,h:48,px:143,py:135,text:"Der Schreibtisch. Hier wurden schon viele Probleme gelöst. Einige davon sogar absichtlich."},
+  {id:"laptop",name:"Laptop",x:130,y:101,w:28,h:20,px:144,py:119,text:"Der Arbeitslaptop. Drei Updates warten. Seit ungefähr sechs Monaten."},
+  {id:"coffee",name:"Kaffeemaschine",x:91,y:103,w:16,h:28,px:99,py:130,text:"Die Kaffeemaschine meldet: „Entkalken“. Zed meldet zurück: „Später“."},
+  {id:"printer",name:"3D-Drucker",x:181,y:91,w:39,h:42,px:200,py:134,text:"Der 3D-Drucker. Im Inneren entsteht gerade etwas, das entweder ein Schuh oder ein sehr kleiner Tisch wird."},
+  {id:"server",name:"Server-Rack",x:260,y:75,w:38,h:74,px:279,py:143,text:"Das Server-Rack. Es summt beruhigend. Oder drohend. Bei Servern ist das schwer zu unterscheiden."},
+  {id:"plant",name:"Zimmerpflanze",x:42,y:113,w:28,h:42,px:56,py:155,text:"Die Pflanze heißt Herbert. Herbert hat seit drei Wochen kein Wasser bekommen, aber noch keine Beschwerde eingereicht."},
+  {id:"poster",name:"Poster",x:126,y:28,w:45,h:42,px:148,py:77,text:"Ein Motivationsposter: „Have you tried turning it off and on again?“"}
+];
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));}
+function text(str,x,y,c="#eee6d0",size=8,align="left"){ctx.fillStyle=c;ctx.font=`${size}px monospace`;ctx.textAlign=align;ctx.textBaseline="top";ctx.fillText(str,Math.round(x),Math.round(y));}
+function line(x1,y1,x2,y2,c){ctx.strokeStyle=c;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();}
+function wrap(str,maxChars){const words=str.split(" "),lines=[];let l="";for(const w of words){const n=l?l+" "+w:w;if(n.length>maxChars){lines.push(l);l=w;}else l=n;}if(l)lines.push(l);return lines;}
+function say(str,seconds=6){message=str;messageTimer=seconds;}
+function nearestHotspot(){let nearest=null,best=Infinity;for(const h of hotspots){const d=Math.hypot(player.x-h.px,player.y-h.py);if(d<best){best=d;nearest=h;}}return best<38?nearest:null;}
+function drawTopBar(){rect(0,0,W,14,"#171522");text("ZED DER ADMIN",6,3,"#f1d37a",8);text("APARTMENT 01",W-6,3,"#8d90a6",7,"right");line(0,14,W,14,"#5b5269");}
+function drawRoom(){
+  rect(0,14,W,160,blindsOpen?"#6e708a":"#252638");rect(0,102,W,72,blindsOpen?"#996b55":"#403347");rect(0,102,W,3,blindsOpen?"#d29a6e":"#695269");
+  for(let x=0;x<W;x+=16)line(x,174,x+9,174,"#352b3b");
+  rect(18,26,82,76,"#181b2b");rect(22,30,74,68,blindsOpen?"#e4b46e":"#101525");
+  if(blindsOpen){rect(24,33,70,62,"#8cd0d3");rect(24,76,70,19,"#d9b477");rect(30,60,8,7,"#f5e1a3");rect(68,49,12,8,"#f5e1a3");rect(48,75,3,20,"#806049");}
+  else for(let y=32;y<96;y+=8)rect(24,y,70,4,"#5f627b");
+  rect(16,25,4,80,"#ad8668");rect(98,25,4,80,"#ad8668");
+  rect(125,27,48,44,"#312c43");rect(129,31,40,36,"#d7c89b");text("TRY",149,36,"#403747",8,"center");text("REBOOT",149,46,"#403747",8,"center");text("LIFE",149,56,"#403747",8,"center");rect(126,70,45,2,"#211e2c");
+  rect(219,108,76,43,"#48394c");rect(225,101,64,15,"#62506d");rect(225,115,64,31,"#85718a");rect(230,118,22,12,"#d2bd9a");rect(255,118,32,28,"#6b5876");rect(219,148,8,12,"#2b2535");rect(287,148,8,12,"#2b2535");
+  rect(105,126,78,6,"#6f4939");rect(109,132,5,39,"#4d3540");rect(176,132,5,39,"#4d3540");rect(130,123,30,4,"#242632");rect(135,116,22,9,"#161a22");rect(137,118,18,6,blindsOpen?"#54a5a1":"#273343");rect(144,125,5,2,"#282331");
+  rect(91,106,16,24,"#20232c");rect(94,103,10,5,"#373b48");rect(93,112,12,3,"#5e6876");rect(97,116,7,9,"#2f3440");rect(94,127,11,3,"#b58455");
+  rect(181,96,39,37,"#252936");rect(184,92,33,5,"#454b5c");rect(186,100,29,25,"#151a22");rect(190,105,19,15,blindsOpen?"#79a7a5":"#30404b");rect(188,123,23,4,"#a87d55");rect(181,130,39,4,"#171a22");rect(199,99,3,19,"#d0aa6f");
+  rect(202,67,25,18,"#25212c");rect(205,70,19,11,blindsOpen?"#c86b62":"#6f3946");text("07:03",214,72,"#f2bd78",6,"center");rect(205,64,4,4,"#403344");rect(220,64,4,4,"#403344");
+  rect(260,77,39,74,"#171b24");rect(264,81,31,66,"#2c3440");for(let y=85;y<142;y+=10){rect(267,y,25,6,"#1a202b");rect(270,y+2,3,2,blindsOpen?"#56d19c":"#b15e5e");rect(276,y+2,3,2,"#d4a557");rect(285,y+2,4,2,"#596e9a");}rect(257,149,45,4,"#1b1a24");
+  rect(48,145,16,12,"#a65f4d");rect(51,154,10,4,"#6e413c");rect(55,132,4,14,"#5b764e");rect(44,131,12,5,"#4c8a65");rect(55,123,10,7,"#477c61");rect(61,136,10,5,"#4e8d67");rect(45,141,11,6,"#57946e");
+  line(80,165,104,144,"#28232f");line(80,165,139,145,"#28232f");line(180,164,203,136,"#28232f");line(235,168,278,151,"#28232f");
+  if(!blindsOpen)rect(0,14,W,160,"rgba(4,5,14,.34)");
+}
+function drawPlayer(){const bob=player.walking?Math.sin(performance.now()/90)*1.5:0,x=Math.round(player.x),y=Math.round(player.y+bob);rect(x-8,y+7,17,3,"rgba(25,18,30,.55)");rect(x-6,y+1,5,9,"#252a44");rect(x+2,y+1,5,9,"#252a44");rect(x-7,y+9,6,3,"#171923");rect(x+2,y+9,7,3,"#171923");rect(x-8,y-13,16,16,"#4a668d");rect(x-10,y-10,3,10,"#344a72");rect(x+8,y-10,3,10,"#344a72");rect(x-4,y-8,8,7,"#d5b17d");rect(x-7,y-23,14,11,"#d8b27d");rect(x-6,y-26,13,5,"#312738");rect(x-9,y-23,3,6,"#312738");rect(x+5,y-22,4,4,"#312738");rect(x+(player.dir>0?3:-5),y-19,2,2,"#1c1b27");}
+function drawTooltip(h){if(!h)return;const x=Math.max(4,Math.min(W-86,h.px-35));rect(x,h.py-17,70,11,"#171522");rect(x+1,h.py-16,68,9,"#29233a");text(h.name,x+35,h.py-14,"#f1d37a",7,"center");}
+function drawMessage(){if(!message)return;rect(8,145,304,23,"rgba(16,15,25,.92)");rect(9,146,302,21,"#282238");wrap(message,59).slice(0,2).forEach((l,i)=>text(l,14,149+i*8,"#eee6d0",7));}
+function drawBottomUI(){rect(0,174,W,26,"#14131e");line(0,174,W,174,"#75647d");["ANSEHEN","NEHMEN","BENUTZEN","SPRECHEN"].forEach((v,i)=>{const x=5+i*78,active=v===selectedVerb;rect(x,178,70,12,active?"#a66c55":"#30283d");text(v,x+35,181,active?"#fff0c7":"#a8a0b7",6,"center");});text("KLICK: BEWEGEN  ·  E: ANSEHEN",5,192,"#77778d",6);}
+function drawIntro(){rect(0,0,W,H,"#090a10");rect(27,31,3,3,"#f1d37a");rect(31,35,2,2,"#c86b62");rect(285,27,2,2,"#79a7a5");rect(291,32,4,3,"#f1d37a");if(intro===0){text("ZED",160,54,"#f1d37a",25,"center");text("DER ADMIN",160,83,"#e8dfc7",12,"center");text("A POINT-AND-CLICK SUPPORT ADVENTURE",160,105,"#8d90a6",6,"center");rect(100,135,120,18,"#a66c55");text("START",160,140,"#fff0c7",8,"center");text("Klicken oder ENTER drücken",160,166,"#77778d",6,"center");}if(intro===1){rect(0,0,W,H,"#11121b");text("07:03",160,48,"#d86f65",25,"center");text("BEEP  BEEP  BEEP",160,84,"#b15e5e",8,"center");text("Zed: „Noch fünf Minuten …“",160,108,"#eee6d0",8,"center");rect(86,137,148,18,"#a66c55");text("WECKER AUSSCHALTEN",160,142,"#fff0c7",7,"center");}if(intro===2){drawRoom();rect(0,14,W,160,"rgba(0,0,0,.42)");rect(30,121,260,32,"#171522");text("Zed: „Hey Home Assistant, öffne das Rollo.“",160,128,"#eee6d0",7,"center");text("Home Assistant: „Ich habe dich nicht verstanden.“",160,137,"#8d90a6",6,"center");rect(93,157,134,17,"#a66c55");text("NOCHMAL VERSUCHEN",160,161,"#fff0c7",7,"center");}}
+function draw(){ctx.clearRect(0,0,W,H);if(intro<3){drawIntro();return;}drawTopBar();drawRoom();drawPlayer();drawTooltip(nearestHotspot());drawMessage();drawBottomUI();}
+function advanceIntro(){intro++;if(intro===2)blindsOpen=true;if(intro===3)say("Zed ist wach. Zeit, den Arbeitstag irgendwie zu verhindern.",8);draw();}
+function inspect(h){if(!h){say("Hier ist nichts Interessantes. Nur Boden.",3);return;}say(h.id==="window"?(blindsOpen?h.textOpen:h.textClosed):h.text,7);}
+function moveTarget(x,y){player.targetX=Math.max(15,Math.min(305,x));player.targetY=Math.max(35,Math.min(170,y));player.dir=player.targetX>=player.x?1:-1;}
+function update(dt){if(intro<3)return;let dx=0,dy=0;if(keys.ArrowLeft||keys.a)dx--;if(keys.ArrowRight||keys.d)dx++;if(keys.ArrowUp||keys.w)dy--;if(keys.ArrowDown||keys.s)dy++;player.walking=false;if(dx||dy){const len=Math.hypot(dx,dy);player.x+=dx/len*player.speed*dt;player.y+=dy/len*player.speed*dt;player.x=Math.max(15,Math.min(305,player.x));player.y=Math.max(35,Math.min(170,player.y));player.dir=dx<0?-1:dx>0?1:player.dir;player.walking=true;}else{const tx=player.targetX-player.x,ty=player.targetY-player.y,d=Math.hypot(tx,ty);if(d>1){const step=Math.min(d,player.speed*dt);player.x+=tx/d*step;player.y+=ty/d*step;player.dir=tx<0?-1:tx>0?1:player.dir;player.walking=true;}}if(messageTimer>0){messageTimer-=dt;if(messageTimer<=0)message="";}}
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop);}
+function canvasPoint(ev){const r=canvas.getBoundingClientRect();return{x:(ev.clientX-r.left)*W/r.width,y:(ev.clientY-r.top)*H/r.height};}
+canvas.addEventListener("click",ev=>{if(intro<3){advanceIntro();return;}const p=canvasPoint(ev);if(p.y<174){const h=hotspots.find(h=>p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h);if(h){moveTarget(h.px+(player.x<h.px?-15:15),h.py);setTimeout(()=>inspect(h),350);}else moveTarget(p.x,p.y);}});
+window.addEventListener("keydown",ev=>{keys[ev.key]=true;if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"," "].includes(ev.key))ev.preventDefault();if(intro<3&&(ev.key==="Enter"||ev.key===" ")){advanceIntro();return;}if(intro>=3&&ev.key.toLowerCase()==="e")inspect(nearestHotspot());});
+window.addEventListener("keyup",ev=>keys[ev.key]=false);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
