@@ -14,3 +14,5 @@ Ein kleiner spielbarer Pixel-Art-Prototyp eines klassischen Point-and-Click-Adve
 ## Netlify
 
 Das Projekt ist eine statische Webseite. Als Publish Directory genügt das Repository-Wurzelverzeichnis; ein Build-Schritt ist nicht erforderlich.
+
+GitHub Pages is configured from the `main` branch.
